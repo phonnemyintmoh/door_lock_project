@@ -1,0 +1,9 @@
+insightface
+onnxruntime
+opencv-python
+numpy
+fastapi
+uvicorn
+
+# Fingerprint USB bridge
+pyserial>=3.5,<4

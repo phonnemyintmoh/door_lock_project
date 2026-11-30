@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door Lock Module</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233ecf9e' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0f12;
+    --panel: #12181c;
+    --panel-2: #182025;
+    --line: #243038;
+    --text: #e4ecef;
+    --muted: #93a3ab;
+    --ok: #3ecf9e;
+    --ok-ink: #062a1e;
+    --bad: #ff6b6b;
+    --warn: #f5b84a;
+    --focus: #7cc4ff;
+    --radius: 10px;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: #3ecf9e40; color: var(--text); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid var(--panel); }
+  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid var(--line);
+  }
+  nav .pin-link { width: auto; padding: 7px 14px; margin-right: 12px; font-size: 14px; text-decoration: none; }
+  nav .pin-link svg { width: 16px; height: 16px; }
+  .lock-btn {
+    display: flex; align-items: center; gap: 6px; font: 500 14px var(--sans); color: var(--muted);
+    background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; transition: color .2s, border-color .2s;
+  }
+  .lock-btn:hover { color: var(--text); border-color: #33434d; }
+  .lock-btn svg { width: 16px; height: 16px; }
+  .home-link { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--ok); transition: background .2s; }
+  .home-link:hover, .home-link[aria-current="page"] { background: var(--panel-2); }
+  .home-link svg { width: 22px; height: 22px; }
+
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px;
+    max-width: 1200px; margin: 0 auto; padding: 24px;
+  }
+  main:has(> aside[hidden]) { grid-template-columns: minmax(0, 1fr); max-width: 800px; }
+
+  /* Camera stage */
+  .stage {
+    position: relative; aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden;
+    background: radial-gradient(ellipse at center, #141c21, #0a0d10 70%); border: 1px solid var(--line);
+  }
+  .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .4s var(--ease), filter .4s var(--ease); }
+  .stage[data-state="done"] img { opacity: .45; filter: saturate(.4); }
+  .idle {
+    position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px;
+    color: var(--muted); text-align: center; padding: 24px;
+  }
+  .idle svg { width: 40px; height: 40px; stroke-width: 1.25; }
+  .idle p { margin: 0; max-width: 32ch; }
+  .corners { position: absolute; inset: 14%; pointer-events: none; opacity: .5; transition: opacity .3s, inset .6s var(--ease); }
+  .corners::before {
+    content: ""; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: 14px;
+    -webkit-mask: linear-gradient(#000 0 0) top left / 28px 28px no-repeat, linear-gradient(#000 0 0) top right / 28px 28px no-repeat,
+                  linear-gradient(#000 0 0) bottom left / 28px 28px no-repeat, linear-gradient(#000 0 0) bottom right / 28px 28px no-repeat;
+            mask: linear-gradient(#000 0 0) top left / 28px 28px no-repeat, linear-gradient(#000 0 0) top right / 28px 28px no-repeat,
+                  linear-gradient(#000 0 0) bottom left / 28px 28px no-repeat, linear-gradient(#000 0 0) bottom right / 28px 28px no-repeat;
+  }
+  .hint {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+    display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 99px;
+    background: #0b0f12d9; border: 1px solid var(--line); backdrop-filter: blur(8px);
+    font-size: 16px; font-weight: 500; color: var(--text);
+  }
+  .hint[hidden] { display: none; }
+  .hint b { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; color: var(--warn); white-space: nowrap; }
+  /* Enrollment ring, like iPhone Face ID: a segment lights up for each head direction captured */
+  .ring { position: absolute; top: 68px; left: 16px; width: calc(100% - 32px); height: calc(100% - 84px); pointer-events: none; }
+  .ring[hidden] { display: none; }
+  .ring path { stroke: #ffffff38; stroke-width: 3; transition: stroke .3s; }
+  .ring path.on { stroke: var(--ok); }
+  .stage[data-mode="enroll"] .corners, .stage[data-mode="enroll"][data-state="scanning"] .status { display: none; }
+  .stage[data-state="scanning"] .corners { opacity: 1; inset: 10%; animation: breathe 1.6s ease-in-out infinite; }
+  .stage[data-state="scanning"] .corners::before { border-color: var(--warn); }
+
+  /* Status banner */
+  .status {
+    --tone: var(--muted);
+    display: flex; align-items: center; gap: 16px; padding: 16px 18px;
+    border-radius: var(--radius); background: #0b0f12d9; border: 1px solid var(--line); backdrop-filter: blur(8px);
+    position: absolute; left: 12px; right: 12px; bottom: 12px; overflow: hidden;
+  }
+  .status::before {
+    content: ""; position: absolute; inset: 0; background: var(--tone); opacity: .12;
+    clip-path: inset(0 100% 0 0); transition: clip-path .7s var(--ease);
+  }
+  .status.show::before { clip-path: inset(0 0 0 0); }
+  .status svg { width: 32px; height: 32px; color: var(--tone); position: relative; }
+  .status div { position: relative; min-width: 0; }
+  .status strong { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.015em; color: var(--tone); }
+  .status span { color: var(--muted); }
+  .status[data-tone="ok"] { --tone: var(--ok); border-color: #3ecf9e55; }
+  .status[data-tone="bad"] { --tone: var(--bad); border-color: #ff6b6b55; }
+  .status[data-tone="warn"] { --tone: var(--warn); border-color: #f5b84a55; }
+  .status[data-tone="busy"] { --tone: var(--text); }
+  .status .score { margin-left: auto; font: 500 15px var(--mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; }
+  .status .score small { display: block; font: 12px var(--sans); color: var(--muted); }
+
+  /* Side rail */
+  aside { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); padding: 14px 16px 0; }
+
+  nav { display: flex; align-items: center; gap: 4px; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; padding: 6px 12px; border-radius: 6px; transition: background .2s, color .2s; }
+  .tab { padding: 16px; display: grid; gap: 14px; }
+  [data-page][hidden], label[hidden], .idle[hidden] { display: none; }
+
+  .home {
+    min-height: calc(100vh - 70px); display: grid; place-content: center; justify-items: center;
+    gap: 16px; padding: 24px 16px; text-align: center;
+  }
+  .home > svg { width: 48px; height: 48px; stroke-width: 1.5; color: var(--ok); }
+  .home h2 { font-size: 32px; font-weight: 700; letter-spacing: -.02em; color: var(--text); padding: 0; }
+  .home p { margin: 0 0 8px; color: var(--muted); max-width: 44ch; text-wrap: balance; }
+  .home .primary { width: min(320px, 100%); padding: 16px; font-size: 17px; text-decoration: none; }
+  .home .secondary { color: var(--muted); font-size: 14px; text-decoration: none; padding: 6px 10px; border-radius: 6px; }
+  .home .secondary:hover { color: var(--text); }
+
+  /* Registration hub and its sub-pages */
+  .crumbs { display: flex; align-items: center; gap: 8px; }
+  .back-link { display: flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; padding: 6px 10px; border-radius: 6px; }
+  .back-link:hover { color: var(--text); background: var(--panel-2); }
+  .back-link svg { width: 16px; height: 16px; }
+  .hub { max-width: 960px; margin: 0 auto; padding: 32px 24px; }
+  .hub h1 { margin: 0 0 28px; font-size: 32px; font-weight: 700; letter-spacing: -.02em; }
+  .hub h2 { padding: 0; margin: 0 0 12px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 32px; }
+  .card {
+    display: grid; gap: 4px; align-content: start; padding: 20px; border-radius: var(--radius);
+    background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; transition: border-color .2s, background .2s;
+  }
+  .card:hover { border-color: #33434d; background: var(--panel-2); }
+  .card svg { width: 24px; height: 24px; color: var(--ok); margin-bottom: 10px; }
+  .card strong { font-size: 18px; font-weight: 600; }
+  .card span { color: var(--muted); font-size: 14px; }
+  .card .soon { justify-self: start; }
+  .soon { margin-top: 6px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  main:has(> div[hidden]) { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
+  section .status { position: static; margin: 0 16px 16px; }  /* the Passcode page has no camera, so the banner sits in its panel */
+  section .status[data-tone="idle"] { display: none; }
+
+  .passcode { min-height: calc(100vh - 70px); display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px 16px; }
+  .passcode h2 { font-size: 22px; font-weight: 600; color: var(--text); padding: 0; }
+  .dots { display: flex; gap: 18px; height: 14px; }
+  .dots i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--text); transition: background .12s; }
+  .dots i.on { background: var(--text); }
+  .dots[data-state="busy"] i { border-color: var(--warn); background: var(--warn); }
+  .dots[data-state="ok"] i { border-color: var(--ok); background: var(--ok); }
+  .dots.bad { animation: shake .4s; }
+  .dots.bad i { border-color: var(--bad); }
+  .pc-msg { margin: 0; min-height: 1.5em; color: var(--muted); font-size: 14px; text-align: center; }
+  .keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 18px 26px; margin-top: 8px; }
+  button, a { touch-action: manipulation; }  /* fast taps on the keypad shouldn't double-tap zoom; pinch zoom still works */
+  .keypad button {
+    width: 76px; height: 76px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2);
+    color: var(--text); font: 400 30px var(--sans); cursor: pointer; display: grid; place-items: center;
+    transition: background .15s, transform .1s var(--ease);
+  }
+  .keypad button:hover { background: #222c33; }
+  .keypad button:active { background: #33434d; transform: scale(.94); }
+  .keypad [data-key="del"], .keypad [data-key="ok"] { background: none; border-color: transparent; }
+  .keypad [data-key="ok"] { color: var(--ok); }
+  .keypad button svg { width: 28px; height: 28px; }
+  .passcode .secondary { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; margin-top: 8px; }
+  .passcode .secondary:hover { color: var(--text); }
+  @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+  .tab p { margin: 0; color: var(--muted); font-size: 15px; }
+  label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+  input, select {
+    font: 15px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; transition: border-color .2s;
+  }
+  input::placeholder { color: #6f7f87; }
+  input:hover, select:hover { border-color: #33434d; }
+  input:focus-visible, select:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px #7cc4ff33; }
+  input[aria-invalid="true"] { border-color: var(--bad); }
+  .primary {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+    font: 600 15px var(--sans); color: var(--ok-ink); background: var(--ok); border: 0; border-radius: 8px;
+    padding: 12px 16px; cursor: pointer; transition: filter .15s, transform .15s var(--ease);
+  }
+  .primary:hover { filter: brightness(1.08); }
+  .primary:active { transform: scale(.98); }
+  .primary:disabled { cursor: progress; filter: saturate(.3) brightness(.7); }
+
+  .log { list-style: none; margin: 0; padding: 8px 8px 12px; max-height: 420px; overflow: auto; }
+  .log li {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
+    padding: 10px 8px; border-radius: 6px;
+  }
+  .log li + li { border-top: 1px solid var(--line); }
+  .log .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .log .dot.ok { background: var(--ok); } .log .dot.off { background: var(--line); } .log .dot.warn { background: var(--warn); }
+  .log b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .log small { color: var(--muted); font-size: 12px; }
+  #users li { grid-template-columns: 3ch minmax(0, 1fr) auto auto; }
+  .remove-btn { display: grid; place-items: center; padding: 6px; border: none; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; transition: color .2s, background .2s; }
+  .remove-btn:hover { color: var(--bad); background: var(--panel-2); }
+  .remove-btn svg { width: 16px; height: 16px; }
+  .log time, .log .num { font: 13px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
+  .empty { padding: 20px 16px 24px; color: var(--muted); font-size: 15px; margin: 0; }
+
+  @keyframes breathe { 50% { inset: 12%; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+  }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+    header { padding: 14px 16px; }
+    aside { display: contents; }  /* lets the enroll form sit above the camera in the single column */
+    section:has(#panel-enroll) { order: -1; }
+    .stage { aspect-ratio: 3 / 4; }  /* phones send portrait frames; the first frame sets the exact ratio */
+    .status { gap: 12px; padding: 12px 14px; }
+    .status svg { width: 26px; height: 26px; }
+    .status strong { font-size: 17px; }
+    .status span { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="crumbs">
+    <a class="home-link" href="/" id="nav-home" aria-label="Home" title="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9v11h5v-6h4v6h5V9"/></svg>
+    </a>
+    <a class="back-link" href="/register" data-page="face fingerprint pin logs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      Registration
+    </a>
+  </div>
+  <nav>
+    <a class="primary pin-link" href="/passcode" data-page="door home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01"/></svg>
+      Enter passcode
+    </a>
+    <button class="lock-btn" id="lock" data-page="register face fingerprint pin logs" title="Lock Registration">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      Lock
+    </button>
+  </nav>
+</header>
+
+<div class="home" id="home" data-page="home">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  <h2>Door access</h2>
+  <p>Unlock the door with your face, the door PIN, or a guest passcode.</p>
+  <a class="primary" href="/door?start">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="11" r="3"/><path d="M8 17a4.5 4.5 0 0 1 8 0"/></svg>
+    Start door unlock
+  </a>
+  <a class="secondary" href="/register">Register a person</a>
+</div>
+
+<div class="hub" data-page="register">
+  <h1>Registration</h1>
+  <h2>Ways to unlock</h2>
+  <div class="cards">
+    <a class="card" href="/register/face">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="11" r="3"/><path d="M8 17a4.5 4.5 0 0 1 8 0"/></svg>
+      <strong>Face ID</strong><span id="hub-face">Enroll and remove people</span>
+    </a>
+    <a class="card" href="/register/fingerprint">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v2a9 9 0 0 1-1.5 5M8.5 20.5A12 12 0 0 0 9 13v-2a3 3 0 0 1 6 0v1.5M15 16.5a17 17 0 0 1-.8 4M5 15.5c.6-1.4 1-2.9 1-4.5a6 6 0 0 1 10.5-4M18.5 9.5c.3.8.5 1.6.5 2.5v.5"/></svg>
+      <strong>Fingerprint ID</strong><span>Unlock with a fingerprint reader</span><span class="soon">Coming soon</span>
+    </a>
+    <a class="card" href="/register/passcode">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01"/></svg>
+      <strong>Passcode</strong><span id="hub-pin">Set or change the door PIN</span>
+    </a>
+  </div>
+  <h2>Activity</h2>
+  <div class="cards">
+    <a class="card" href="/register/logs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      <strong>Logs</strong><span id="hub-logs">Recent door attempts</span>
+    </a>
+  </div>
+</div>
+
+<div class="home" data-page="fingerprint">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v2a9 9 0 0 1-1.5 5M8.5 20.5A12 12 0 0 0 9 13v-2a3 3 0 0 1 6 0v1.5M15 16.5a17 17 0 0 1-.8 4M5 15.5c.6-1.4 1-2.9 1-4.5a6 6 0 0 1 10.5-4M18.5 9.5c.3.8.5 1.6.5 2.5v.5"/></svg>
+  <h2>Fingerprint ID</h2>
+  <p>Fingerprint unlock is coming. Once a reader is connected, you'll enroll fingerprints here.</p>
+  <button class="primary" disabled>Enroll fingerprint</button>
+  <span class="soon">Coming soon</span>
+</div>
+
+<div class="passcode" data-page="passcode">
+  <h2 id="pc-title">Enter door passcode</h2>
+  <div class="dots" id="pc-dots" aria-hidden="true"></div>
+  <p class="pc-msg" id="pc-msg" role="status" aria-live="polite"></p>
+  <div class="keypad" id="keypad"></div>
+  <a class="secondary" href="/">Cancel</a>
+</div>
+
+<main data-page="door face pin logs">
+  <div data-page="door face">
+    <div class="stage" id="stage" data-state="idle">
+      <img id="preview" hidden alt="Live camera view during the scan" onload="this.hidden = false; this.parentNode.style.aspectRatio = this.naturalWidth + ' / ' + this.naturalHeight">
+      <div class="idle" id="idle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <p>The camera turns on when you start a door check or enroll someone.</p>
+      </div>
+      <div class="corners" aria-hidden="true"></div>
+      <svg class="ring" id="ring" viewBox="0 0 100 100" hidden aria-hidden="true">
+        <path id="ring-up" d="M23.6 12.3A46 46 0 0 1 76.4 12.3"/><path id="ring-right" d="M87.7 23.6A46 46 0 0 1 87.7 76.4"/>
+        <path id="ring-down" d="M76.4 87.7A46 46 0 0 1 23.6 87.7"/><path id="ring-left" d="M12.3 76.4A46 46 0 0 1 12.3 23.6"/>
+      </svg>
+      <div class="hint" id="hint" hidden aria-live="polite"><span id="hint-text"></span><b id="hint-count"></b></div>
+      <div class="status" id="status" aria-live="polite">
+        <svg id="status-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        <div><strong id="status-title">Ready</strong><span id="status-text">Start a door check to identify the person at the camera.</span></div>
+        <div class="score" id="score" hidden></div>
+      </div>
+    </div>
+
+  </div>
+
+  <aside data-page="face pin logs">
+    <section data-page="face">
+      <h2>Enroll a person</h2>
+      <form class="tab" id="panel-enroll" novalidate>
+        <label>Name <input id="name" autocomplete="off" placeholder="e.g. Alice Tan" required></label>
+        <button class="primary" id="enroll">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg>
+          Enroll person
+        </button>
+      </form>
+    </section>
+
+    <section data-page="face">
+      <h2>Registered people</h2>
+      <ol class="log" id="users" hidden></ol>
+      <p class="empty" id="users-empty">No one is registered yet. People you enroll appear here.</p>
+    </section>
+
+    <section data-page="pin">
+      <h2>Door PIN</h2>
+      <form class="tab" id="panel-setpin" novalidate>
+        <p id="setpin-hint">No door PIN is set yet. Set one so people can unlock the door without a face check.</p>
+        <label id="current-wrap" hidden>Current PIN <input id="pin-current" type="password" inputmode="numeric" autocomplete="current-password"></label>
+        <label>New PIN <input id="pin-new" type="password" inputmode="numeric" autocomplete="new-password" placeholder="4 to 12 digits"></label>
+        <label>Confirm new PIN <input id="pin-confirm" type="password" inputmode="numeric" autocomplete="new-password"></label>
+        <button class="primary" id="setpin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M18 5l2 2"/></svg>
+          <span id="setpin-label">Set PIN</span>
+        </button>
+      </form>
+    </section>
+
+    <section data-page="pin">
+      <h2>Guest passcodes</h2>
+      <form class="tab" id="panel-guest" novalidate>
+        <p>A 6-digit code for a visitor. It opens the door once, then stops working.</p>
+        <label>Guest name <input id="guest-name" autocomplete="off" placeholder="e.g. Bob Lee"></label>
+        <label>Valid for
+          <select id="guest-minutes">
+            <option value="10">10 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="240">4 hours</option>
+            <option value="1440">24 hours</option>
+          </select>
+        </label>
+        <button class="primary" id="guest-create">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 9v6M9 12h6"/></svg>
+          Create guest code
+        </button>
+      </form>
+      <ol class="log" id="guest-list" hidden></ol>
+      <p class="empty" id="guest-empty">No guest codes yet.</p>
+    </section>
+
+    <section data-page="logs">
+      <h2>Recent attempts</h2>
+      <ol class="log" id="logs" hidden></ol>
+      <p class="empty" id="logs-empty">No attempts yet. Door checks appear here with their score.</p>
+    </section>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const ICONS = {
+  ready: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  granted: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+  denied: '<circle cx="12" cy="12" r="9"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>',
+  warn: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
+  busy: '<circle cx="12" cy="12" r="9" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="2"/>',
+  enrolled: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
+};
+const pct = score => (score * 100).toFixed(1) + "%";  // cosine similarity 0-1 shown as a percentage
+
+const RESULTS = {
+  granted: { tone: "ok", icon: "granted", title: d => `Access granted, ${d.name}`, text: () => "" },
+  unknown: { tone: "bad", icon: "denied", title: () => "Access denied", text: () => "This face doesn't match anyone enrolled." },
+  spoof_suspected: { tone: "warn", icon: "warn", title: () => "Liveness check failed", text: () => "The head didn't turn enough. It may be a photo. Try again and turn your head left and right." },
+  no_face: { tone: "warn", icon: "warn", title: () => "No face found", text: () => "Move closer to the camera, or add more light, and try again." },
+};
+const LOG_LABEL = { granted: "Granted", unknown: "Unknown face", spoof_suspected: "Liveness failed", no_face: "No face", denied: "Wrong passcode" };
+
+function setStatus(tone, icon, title, text, score) {
+  const s = $("status");
+  s.classList.remove("show"); void s.offsetWidth;
+  s.dataset.tone = tone;
+  $("status-icon").innerHTML = ICONS[icon];
+  $("status-title").textContent = title;
+  $("status-text").textContent = text;
+  $("score").hidden = score == null;
+  if (score != null) $("score").innerHTML = `${pct(score)}<small>match score</small>`;
+  if (tone !== "busy") s.classList.add("show");
+}
+
+function setBusy(busy) {
+  $("enroll").disabled = busy;
+}
+
+// Off the Mac, scan with this device's camera: the server can only open the Mac's.
+const REMOTE = !["localhost", "127.0.0.1"].includes(location.hostname);
+
+async function sendFrames(stream) {
+  const video = Object.assign(document.createElement("video"), { srcObject: stream, muted: true, playsInline: true });
+  await video.play();
+  const canvas = document.createElement("canvas");
+  while (stream.active) {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const jpg = await new Promise(done => canvas.toBlob(done, "image/jpeg", 0.8));
+    const r = await fetch("/frame", { method: "POST", body: jpg }).catch(() => null);
+    if (!r?.ok) await new Promise(done => setTimeout(done, 150));  // the scan hasn't started yet, or has ended
+  }
+}
+
+async function run(url, body, label) {
+  let stream = null;
+  if (REMOTE) {
+    stream = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false }).catch(() => null);
+    if (!stream) {
+      setStatus("warn", "warn", "Camera not available", location.protocol === "https:"
+        ? "Allow camera access for this page in your browser settings, then try again."
+        : "Open this page with https:// to use this device's camera.");
+      return;
+    }
+    sendFrames(stream);
+  }
+  setBusy(true);
+  $("stage").dataset.state = "scanning";
+  $("stage").dataset.mode = url === "/enroll" ? "enroll" : "check";
+  $("ring").toggleAttribute("hidden", url !== "/enroll");  // an <svg> has no .hidden property
+  const RING = ["up", "right", "down", "left"];
+  RING.forEach(p => $("ring-" + p).classList.remove("on"));
+  $("preview").hidden = true;
+  $("idle").hidden = false;
+  setStatus("busy", "busy", label + "…", url === "/enroll" ? "Look straight at the camera, then move your head slowly in a circle." : "Turn your head slowly left, then right.");
+  const timer = setInterval(async () => {
+    const r = await fetch("/preview.jpg").catch(() => null);
+    if (!r?.ok) return;
+    const info = JSON.parse(r.headers.get("X-Scan") || "{}");
+    URL.revokeObjectURL($("preview").src);
+    $("preview").src = URL.createObjectURL(await r.blob());
+    $("idle").hidden = true;
+    $("hint").hidden = false;
+    $("hint-text").textContent = hintFor(info, url === "/enroll");
+    $("hint-count").textContent = `${info.shots} of ${info.want}`;
+    RING.forEach(p => $("ring-" + p).classList.toggle("on", !!info.poses?.includes(p)));
+  }, 150);
+  try {
+    const r = await fetch(url + (REMOTE ? "?source=browser" : ""), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = typeof data.detail === "string" ? data.detail : "The server returned an error.";
+      setStatus("warn", "warn", url === "/enroll" ? "Enrollment failed" : "Camera problem", msg[0].toUpperCase() + msg.slice(1) + ".");
+    } else if (url === "/enroll") {
+      setStatus("ok", "enrolled", `${body.name} enrolled`, `Saved as user #${data.user_id}. Run a door check to test it.`);
+      $("name").value = "";
+    } else {
+      const res = RESULTS[data.result];
+      setStatus(res.tone, res.icon, res.title(data), res.text(data), data.score || null);
+    }
+  } catch {
+    setStatus("bad", "denied", "Can't reach the server", "Check that uvicorn is still running, then try again.");
+    stream?.getTracks().forEach(t => t.stop());
+    setBusy(false);
+    clearInterval(timer); $("hint").hidden = true; $("stage").dataset.state = "done";
+    return;
+  }
+  stream?.getTracks().forEach(t => t.stop());
+  clearInterval(timer);
+  $("hint").hidden = true;
+  $("stage").dataset.state = "done";
+  setBusy(false);
+  loadLogs();
+  loadUsers();
+}
+
+function hintFor(info, enrolling) {
+  if (!info.face) return "Move into the frame and face the camera";
+  if (!info.good) return "Move closer, or find better light";
+  if (enrolling) return info.poses?.includes("center") ? "Move your head slowly in a circle" : "Look straight at the camera";
+  return info.live ? "Hold still" : "Turn your head slowly left, then right";
+}
+
+function when(ts) {
+  const d = new Date(/[Z+]|-\d\d:\d\d$/.test(ts.slice(10)) ? ts : ts.replace(" ", "T") + "Z");  // SQLite UTC, or ISO with an offset
+  const today = d.toDateString() === new Date().toDateString();
+  return today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+               : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+async function loadLogs() {
+  if (PAGE !== "logs") return;
+  try {
+    const rows = await (await fetch("/logs")).json();
+    $("logs").hidden = !rows.length;
+    $("logs-empty").hidden = !!rows.length;
+    $("logs").replaceChildren(...rows.map(r => {
+      const li = document.createElement("li");
+      const dot = document.createElement("span");
+      dot.className = "dot " + (r.result === "granted" ? "ok" : r.result === "unknown" || r.result === "denied" ? "" : "warn");
+      const who = document.createElement("div");
+      const b = document.createElement("b");
+      b.textContent = r.method === "password" ? "Door PIN" : r.method === "guest_passcode" ? "Guest passcode" : r.name ?? LOG_LABEL[r.result] ?? r.result;
+      const small = document.createElement("small");
+      small.textContent = r.method !== "face" ? LOG_LABEL[r.result] : r.name ? LOG_LABEL[r.result] : r.score ? `score ${pct(r.score)}` : "No score";
+      if (r.name && r.score) small.textContent += ` · ${pct(r.score)}`;
+      who.append(b, small);
+      // Fingerprint addition: label only the new method; existing methods are untouched.
+      if (r.method === "fingerprint") {
+        b.textContent = r.name ? `${r.name} · Fingerprint` : "Fingerprint";
+        small.textContent = r.result === "granted" ? "Granted" : r.result === "unavailable" ? "Reader unavailable" : "Denied";
+      }
+      const t = document.createElement("time"); t.dateTime = r.timestamp + "Z"; t.textContent = when(r.timestamp);
+      li.append(dot, who, t);
+      return li;
+    }));
+  } catch { /* the status banner already reports a dead server */ }
+}
+
+async function loadUsers() {
+  if (PAGE !== "face") return;
+  try {
+    const rows = await (await fetch("/users")).json();
+    $("users").hidden = !rows.length;
+    $("users-empty").hidden = !!rows.length;
+    $("users").replaceChildren(...rows.map((u, i) => {
+      const li = document.createElement("li");
+      const id = document.createElement("span"); id.className = "num"; id.textContent = i + 1;  // list position: ids keep gaps after removals
+      const b = document.createElement("b"); b.textContent = u.name;
+      const t = document.createElement("time"); t.dateTime = u.created_at + "Z"; t.textContent = when(u.created_at);
+      const rm = document.createElement("button");
+      rm.type = "button"; rm.className = "remove-btn"; rm.title = "Remove"; rm.setAttribute("aria-label", `Remove ${u.name}`);
+      rm.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+      rm.onclick = () => removeUser(u);
+      li.append(id, b, t, rm);
+      return li;
+    }));
+  } catch { /* the status banner already reports a dead server */ }
+}
+
+async function loadHub() {
+  const get = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+  const [users, pin, logs] = await Promise.all([get("/users"), get("/pin"), get("/logs")]);
+  if (users) $("hub-face").textContent = users.length === 1 ? "1 person registered" : `${users.length} people registered`;
+  if (pin) $("hub-pin").textContent = (!pin.set ? "Not set yet" : pin.length ? `Set · ${pin.length} digits` : "Set")
+    + (pin.guests ? ` · ${pin.guests} guest code${pin.guests === 1 ? "" : "s"}` : "");
+  if (logs) $("hub-logs").textContent = logs.length ? `Last attempt ${when(logs[0].timestamp)}` : "No attempts yet";
+}
+
+async function removeUser(u) {
+  if (!confirm(`Remove ${u.name}? Their face data is deleted and they can no longer unlock the door with their face.`)) return;
+  try {
+    const r = await fetch(`/users/${u.id}`, { method: "DELETE" });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) setStatus("ok", "enrolled", `${u.name} removed`, "Their face data is deleted.");
+    else setStatus("warn", "warn", "Not removed", typeof data.detail === "string" ? data.detail[0].toUpperCase() + data.detail.slice(1) + "." : "The server returned an error.");
+  } catch {
+    setStatus("bad", "denied", "Can't reach the server", "Check that uvicorn is still running, then try again.");
+  }
+  loadUsers();
+}
+
+// "/" is home, "/door" the door page, "/register" the registration page; all serve this file.
+// /register/<sub> pages each show one part of Registration.
+const [, TOP, SUB] = location.pathname.split("/");
+const PAGE = TOP === "register" && SUB ? { face: "face", fingerprint: "fingerprint", passcode: "pin", logs: "logs" }[SUB]
+           : ["register", "door", "passcode"].includes(TOP) ? TOP : "home";
+document.querySelectorAll("[data-page]").forEach(el => el.hidden = !el.dataset.page.split(" ").includes(PAGE));
+$("nav-" + PAGE)?.setAttribute("aria-current", "page");
+const TITLES = { register: "Registration", face: "Face ID", fingerprint: "Fingerprint ID", pin: "Passcode", logs: "Logs" };
+if (TITLES[PAGE]) document.title = TITLES[PAGE] + " · Door Lock Module";
+const READY_TEXT = PAGE === "face" ? "Type a name, then enroll the person at the camera." : "Open this page from Start door unlock to scan your face, or enter the door passcode.";
+
+$("panel-enroll").onsubmit = e => {
+  e.preventDefault();
+  const name = $("name").value.trim();
+  $("name").setAttribute("aria-invalid", !name);
+  if (!name) { $("name").focus(); setStatus("warn", "warn", "Name required", "Type the person's name before enrolling."); return; }
+  run("/enroll", { name }, "Enrolling");
+};
+$("name").oninput = () => $("name").removeAttribute("aria-invalid");
+
+// Passcode keypad: 4 to 12 digits. Once /pin gives the saved PIN's length, it shows that many dots and checks
+// as soon as they are filled; until then the dots grow as you type and the check mark submits.
+if (PAGE === "passcode") {
+  let code = "", busy = false, pinLength = null;
+  const FOR_REG = new URLSearchParams(location.search).get("for") === "register";  // unlock Registration, not the door
+  if (FOR_REG) $("pc-title").textContent = "Enter passcode to open Registration";
+  const dots = $("pc-dots"), msg = $("pc-msg");
+  const draw = () => dots.replaceChildren(...Array.from({ length: pinLength ?? Math.max(code.length, 4) },
+    (_, i) => Object.assign(document.createElement("i"), { className: i < code.length ? "on" : "" })));
+  const fail = text => { msg.textContent = text; dots.classList.remove("bad"); void dots.offsetWidth; dots.classList.add("bad"); };
+  async function submit() {
+    if (code.length < 4) return fail("The passcode has 4 to 12 digits.");
+    busy = true; dots.dataset.state = "busy";
+    try {
+      const r = await fetch(FOR_REG ? "/login" : "/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: code }) });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && FOR_REG) return location.assign("/register");
+      if (r.ok && data.result === "granted") {
+        dots.dataset.state = "ok"; $("pc-title").textContent = data.guest ? `Door unlocked · Welcome, ${data.guest}` : "Door unlocked"; msg.textContent = "Going back home…";
+        setTimeout(() => location.assign("/"), 2000);
+        return;
+      }
+      const d = typeof data.detail === "string" ? data.detail : "";
+      fail(r.ok ? "Wrong passcode. Try again." : d ? d[0].toUpperCase() + d.slice(1) + "." : "The server returned an error.");
+    } catch {
+      fail("Can't reach the server. Check that uvicorn is still running.");
+    }
+    code = ""; busy = false; delete dots.dataset.state; draw();
+  }
+  function press(k) {
+    if (busy) return;
+    if (k === "ok") return submit();
+    msg.textContent = ""; dots.classList.remove("bad");
+    code = k === "del" ? code.slice(0, -1) : code.length < (pinLength ?? 12) ? code + k : code;
+    draw();
+    if (k !== "del" && code.length === pinLength) submit();
+  }
+  // A guest code is 6 digits: with live guest codes, a shorter PIN can't check early, so the check mark submits.
+  fetch("/pin").then(r => r.json()).then(d => { pinLength = d.guests && d.length < 6 ? null : d.length; draw(); }).catch(() => {});
+  for (const k of [..."123456789", "del", "0", "ok"]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.key = k;
+    // Delete icon's viewBox starts at x=1: its heavy body sits right of the point, so shift it left to look centred.
+    b.innerHTML = k === "del" ? '<svg viewBox="1 0 24 24"><path d="M7 4.5h15v15H7l-5-7.5z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>'
+                : k === "ok" ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : k;
+    b.setAttribute("aria-label", k === "del" ? "Delete" : k === "ok" ? "Unlock" : k);
+    b.onclick = () => press(k);
+    $("keypad").append(b);
+  }
+  document.onkeydown = e => {
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === "Backspace") press("del");
+    else if (e.key === "Enter") press("ok");
+    else if (e.key === "Escape") location.assign("/");
+  };
+  draw();
+}
+
+function showPinState(set) {
+  $("current-wrap").hidden = !set;
+  $("setpin-label").textContent = set ? "Change PIN" : "Set PIN";
+  $("setpin-hint").textContent = set ? "Type the current PIN, then the new one twice."
+                                     : "No door PIN is set yet. Set one so people can unlock the door without a face check.";
+}
+async function loadPinState() {
+  try { showPinState((await (await fetch("/pin")).json()).set); } catch { /* the status banner reports a dead server */ }
+}
+
+$("panel-setpin").onsubmit = async e => {
+  e.preventDefault();
+  const current = $("pin-current").value, pin = $("pin-new").value, changing = !$("current-wrap").hidden;
+  const bad = (el, title, text) => { el.setAttribute("aria-invalid", true); el.focus(); setStatus("warn", "warn", title, text); };
+  if (changing && !current) return bad($("pin-current"), "Current PIN required", "Type the current PIN to change it.");
+  if (!/^\d{4,12}$/.test(pin)) return bad($("pin-new"), "PIN not valid", "Use 4 to 12 digits.");
+  if (pin !== $("pin-confirm").value) return bad($("pin-confirm"), "PINs don't match", "Type the same new PIN in both boxes.");
+  $("setpin").disabled = true;
+  $("panel-setpin").after($("status"));  // the guest panel may have borrowed the banner
+  try {
+    const r = await fetch("/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current, new: pin }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      setStatus("ok", "enrolled", changing ? "PIN changed" : "PIN set", "Use the new PIN on the Door page.");
+      $("panel-setpin").reset(); showPinState(true);
+    } else {
+      const msg = typeof data.detail === "string" ? data.detail : "The server returned an error.";
+      setStatus("warn", "warn", "PIN not saved", msg[0].toUpperCase() + msg.slice(1) + ".");
+    }
+  } catch {
+    setStatus("bad", "denied", "Can't reach the server", "Check that uvicorn is still running, then try again.");
+  }
+  $("setpin").disabled = false;
+};
+for (const id of ["pin-current", "pin-new", "pin-confirm"]) $(id).oninput = () => $(id).removeAttribute("aria-invalid");
+
+function guestState(g) {
+  if (g.revoked_at) return ["off", "Revoked"];
+  if (g.used_at) return ["off", `Used ${when(g.used_at)}`];
+  if (new Date(g.expires_at) <= new Date()) return ["off", "Expired"];
+  return ["ok", `Active until ${when(g.expires_at)}`];
+}
+async function loadGuests() {
+  try {
+    const rows = await (await fetch("/guest-codes")).json();
+    $("guest-list").hidden = !rows.length;
+    $("guest-empty").hidden = !!rows.length;
+    $("guest-list").replaceChildren(...rows.map(g => {
+      const [tone, text] = guestState(g);
+      const li = document.createElement("li");
+      const dot = document.createElement("span"); dot.className = "dot " + tone;
+      const who = document.createElement("div");
+      const b = document.createElement("b"); b.textContent = g.guest_name;
+      const small = document.createElement("small"); small.textContent = text;
+      who.append(b, small);
+      li.append(dot, who);
+      if (tone === "ok") {
+        const rm = document.createElement("button");
+        rm.type = "button"; rm.className = "remove-btn"; rm.title = "Revoke"; rm.setAttribute("aria-label", `Revoke ${g.guest_name}'s code`);
+        rm.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+        rm.onclick = () => revokeGuest(g);
+        li.append(rm);
+      } else li.append(document.createElement("span"));
+      return li;
+    }));
+  } catch { /* the status banner reports a dead server */ }
+}
+async function revokeGuest(g) {
+  if (!confirm(`Revoke ${g.guest_name}'s code? It stops working right away.`)) return;
+  $("panel-guest").after($("status"));
+  try {
+    const r = await fetch(`/guest-codes/${g.id}`, { method: "DELETE" });
+    if (r.ok) setStatus("ok", "enrolled", "Code revoked", `${g.guest_name}'s code no longer opens the door.`);
+    else setStatus("warn", "warn", "Not revoked", "The code was already used, revoked or removed.");
+  } catch {
+    setStatus("bad", "denied", "Can't reach the server", "Check that uvicorn is still running, then try again.");
+  }
+  loadGuests();
+}
+$("panel-guest").onsubmit = async e => {
+  e.preventDefault();
+  const name = $("guest-name").value.trim();
+  $("panel-guest").after($("status"));
+  if (!name) { $("guest-name").setAttribute("aria-invalid", true); $("guest-name").focus(); return setStatus("warn", "warn", "Name required", "Type the guest's name first."); }
+  $("guest-create").disabled = true;
+  try {
+    const r = await fetch("/guest-codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, minutes: +$("guest-minutes").value }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      setStatus("ok", "enrolled", `${data.guest_name}'s code: ${data.passcode}`, `Works once, until ${when(data.expires_at)}. It's shown only now, so send it to the guest.`);
+      $("panel-guest").reset();
+    } else {
+      const msg = typeof data.detail === "string" ? data.detail : "The server returned an error.";
+      setStatus("warn", "warn", "Code not created", msg[0].toUpperCase() + msg.slice(1) + ".");
+    }
+  } catch {
+    setStatus("bad", "denied", "Can't reach the server", "Check that uvicorn is still running, then try again.");
+  }
+  $("guest-create").disabled = false;
+  loadGuests();
+};
+$("guest-name").oninput = () => $("guest-name").removeAttribute("aria-invalid");
+
+setStatus("idle", "ready", "Ready", READY_TEXT);
+$("status").classList.remove("show");
+loadLogs();
+loadUsers();
+if (PAGE === "pin") { $("panel-setpin").after($("status")); loadPinState(); loadGuests(); }
+if (PAGE === "register") loadHub();
+$("lock").onclick = async () => { await fetch("/logout", { method: "POST" }).catch(() => {}); location.assign("/"); };
+if (PAGE === "door" && new URLSearchParams(location.search).has("start")) {
+  history.replaceState(null, "", "/door");  // a reload shouldn't start another scan
+  run("/recognize", null, "Checking face");
+}
+</script>
+<!-- Fingerprint addition: loaded after the original page code. -->
+<script src="/fingerprint-ui.js" defer></script>
+</body>
+</html>
